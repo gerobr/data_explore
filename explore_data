@@ -1,0 +1,529 @@
+# Client Score Analysis - 3 Month Dataset
+
+## Setup and Data Loading
+
+```python
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from datetime import datetime
+import warnings
+warnings.filterwarnings('ignore')
+
+# Set style for plots
+plt.style.use('seaborn-v0_8')
+sns.set_palette("husl")
+
+# Load your dataset
+# Replace 'your_dataset.csv' with your actual file path
+# df = pd.read_csv('your_dataset.csv')
+
+# For demonstration, let's create a sample dataset structure
+# Remove this section when using your actual data
+np.random.seed(42)
+n_clients = 1000
+months = ['Month_1', 'Month_2', 'Month_3']
+
+# Generate sample data
+sample_data = []
+for client_id in range(1, n_clients + 1):
+    # Generate scores that might evolve over time
+    base_score = np.random.beta(2, 2)  # Beta distribution for scores 0-1
+    target = np.random.choice([0, 1], p=[0.7, 0.3])  # 30% have target=1
+    
+    for i, month in enumerate(months):
+        # Add some temporal correlation and noise
+        if i == 0:
+            score = base_score
+        else:
+            # Score tends to change gradually
+            score = np.clip(base_score + np.random.normal(0, 0.1) + (i * 0.05), 0, 1)
+        
+        sample_data.append({
+            'client_id': client_id,
+            'month': month,
+            'score': score,
+            'target': target
+        })
+
+df = pd.DataFrame(sample_data)
+print("Dataset shape:", df.shape)
+print("\nFirst few rows:")
+print(df.head())
+```
+
+## 1. Data Overview and Basic Statistics
+
+```python
+# Basic information about the dataset
+print("=== DATASET OVERVIEW ===")
+print(f"Total records: {len(df):,}")
+print(f"Unique clients: {df['client_id'].nunique():,}")
+print(f"Months in dataset: {df['month'].unique()}")
+print(f"Score range: {df['score'].min():.3f} - {df['score'].max():.3f}")
+
+# Target distribution
+print(f"\nTarget distribution:")
+print(df.groupby('target')['client_id'].nunique())
+
+# Basic statistics
+print("\n=== SCORE STATISTICS BY MONTH ===")
+score_stats = df.groupby('month')['score'].describe()
+print(score_stats.round(4))
+```
+
+## 2. Score Frequency Analysis - All Clients
+
+```python
+# Create score bins for frequency analysis
+df['score_bin'] = pd.cut(df['score'], bins=20, labels=False)
+df['score_range'] = pd.cut(df['score'], bins=20)
+
+# Overall score distribution
+plt.figure(figsize=(15, 10))
+
+# Subplot 1: Histogram of all scores
+plt.subplot(2, 3, 1)
+plt.hist(df['score'], bins=30, alpha=0.7, edgecolor='black')
+plt.title('Overall Score Distribution (All Months)')
+plt.xlabel('Score')
+plt.ylabel('Frequency')
+plt.grid(True, alpha=0.3)
+
+# Subplot 2: Box plot by month
+plt.subplot(2, 3, 2)
+sns.boxplot(data=df, x='month', y='score')
+plt.title('Score Distribution by Month')
+plt.xticks(rotation=45)
+
+# Subplot 3: Density plot by month
+plt.subplot(2, 3, 3)
+for month in df['month'].unique():
+    month_data = df[df['month'] == month]['score']
+    plt.hist(month_data, bins=20, alpha=0.5, label=month, density=True)
+plt.title('Score Density by Month')
+plt.xlabel('Score')
+plt.ylabel('Density')
+plt.legend()
+
+# Subplot 4: Score frequency table
+plt.subplot(2, 3, 4)
+score_freq = df.groupby(['month', 'score_bin']).size().unstack(fill_value=0)
+sns.heatmap(score_freq.T, cmap='YlOrRd', cbar_kws={'label': 'Count'})
+plt.title('Score Frequency Heatmap')
+plt.xlabel('Month')
+plt.ylabel('Score Bin')
+
+# Subplot 5: Cumulative distribution
+plt.subplot(2, 3, 5)
+for month in df['month'].unique():
+    month_data = df[df['month'] == month]['score'].sort_values()
+    plt.plot(month_data.values, np.linspace(0, 1, len(month_data)), 
+             label=month, linewidth=2)
+plt.title('Cumulative Distribution by Month')
+plt.xlabel('Score')
+plt.ylabel('Cumulative Probability')
+plt.legend()
+plt.grid(True, alpha=0.3)
+
+# Subplot 6: Score ranges frequency
+plt.subplot(2, 3, 6)
+score_range_counts = df['score_range'].value_counts().sort_index()
+plt.bar(range(len(score_range_counts)), score_range_counts.values)
+plt.title('Frequency by Score Range')
+plt.xlabel('Score Range (Index)')
+plt.ylabel('Count')
+plt.xticks(rotation=45)
+
+plt.tight_layout()
+plt.show()
+
+# Detailed frequency table
+print("\n=== SCORE FREQUENCY TABLE ===")
+freq_table = df.groupby('month')['score'].apply(
+    lambda x: pd.cut(x, bins=10).value_counts().sort_index()
+).unstack(fill_value=0)
+print(freq_table)
+```
+
+## 3. Score Change Analysis Between Months
+
+```python
+# Pivot data to analyze month-to-month changes
+df_pivot = df.pivot(index='client_id', columns='month', values='score')
+print("Score data by client and month:")
+print(df_pivot.head())
+
+# Calculate month-to-month changes
+df_pivot['Change_M1_to_M2'] = df_pivot['Month_2'] - df_pivot['Month_1']
+df_pivot['Change_M2_to_M3'] = df_pivot['Month_3'] - df_pivot['Month_2']
+df_pivot['Change_M1_to_M3'] = df_pivot['Month_3'] - df_pivot['Month_1']
+
+# Remove clients with missing data
+df_changes = df_pivot.dropna()
+print(f"\nClients with complete data: {len(df_changes):,}")
+
+# Visualize score changes
+plt.figure(figsize=(15, 10))
+
+# Subplot 1: Month 1 to Month 2 changes
+plt.subplot(2, 3, 1)
+plt.hist(df_changes['Change_M1_to_M2'], bins=30, alpha=0.7, edgecolor='black')
+plt.title('Score Change: Month 1 to Month 2')
+plt.xlabel('Score Change')
+plt.ylabel('Frequency')
+plt.axvline(0, color='red', linestyle='--', alpha=0.7)
+plt.grid(True, alpha=0.3)
+
+# Subplot 2: Month 2 to Month 3 changes
+plt.subplot(2, 3, 2)
+plt.hist(df_changes['Change_M2_to_M3'], bins=30, alpha=0.7, edgecolor='black')
+plt.title('Score Change: Month 2 to Month 3')
+plt.xlabel('Score Change')
+plt.ylabel('Frequency')
+plt.axvline(0, color='red', linestyle='--', alpha=0.7)
+plt.grid(True, alpha=0.3)
+
+# Subplot 3: Overall change (Month 1 to Month 3)
+plt.subplot(2, 3, 3)
+plt.hist(df_changes['Change_M1_to_M3'], bins=30, alpha=0.7, edgecolor='black')
+plt.title('Overall Score Change: Month 1 to Month 3')
+plt.xlabel('Score Change')
+plt.ylabel('Frequency')
+plt.axvline(0, color='red', linestyle='--', alpha=0.7)
+plt.grid(True, alpha=0.3)
+
+# Subplot 4: Score trajectory plot (sample of clients)
+plt.subplot(2, 3, 4)
+sample_clients = df_changes.sample(50).index
+for client in sample_clients:
+    scores = [df_changes.loc[client, 'Month_1'], 
+              df_changes.loc[client, 'Month_2'], 
+              df_changes.loc[client, 'Month_3']]
+    plt.plot([1, 2, 3], scores, alpha=0.3, color='blue')
+plt.title('Score Trajectories (Sample of 50 Clients)')
+plt.xlabel('Month')
+plt.ylabel('Score')
+plt.xticks([1, 2, 3])
+plt.grid(True, alpha=0.3)
+
+# Subplot 5: Change correlation
+plt.subplot(2, 3, 5)
+plt.scatter(df_changes['Change_M1_to_M2'], df_changes['Change_M2_to_M3'], alpha=0.5)
+plt.title('Change Correlation: M1→M2 vs M2→M3')
+plt.xlabel('Change Month 1 to 2')
+plt.ylabel('Change Month 2 to 3')
+plt.axhline(0, color='red', linestyle='--', alpha=0.5)
+plt.axvline(0, color='red', linestyle='--', alpha=0.5)
+plt.grid(True, alpha=0.3)
+
+# Subplot 6: Change statistics by direction
+plt.subplot(2, 3, 6)
+increases = (df_changes['Change_M1_to_M3'] > 0).sum()
+decreases = (df_changes['Change_M1_to_M3'] < 0).sum()
+no_change = (df_changes['Change_M1_to_M3'] == 0).sum()
+
+plt.bar(['Increased', 'Decreased', 'No Change'], [increases, decreases, no_change])
+plt.title('Score Change Direction (Month 1 to 3)')
+plt.ylabel('Number of Clients')
+
+plt.tight_layout()
+plt.show()
+
+# Summary statistics for changes
+print("\n=== SCORE CHANGE STATISTICS ===")
+change_stats = df_changes[['Change_M1_to_M2', 'Change_M2_to_M3', 'Change_M1_to_M3']].describe()
+print(change_stats.round(4))
+
+print(f"\nPercentage of clients with score increase (M1→M3): {(increases/len(df_changes)*100):.1f}%")
+print(f"Percentage of clients with score decrease (M1→M3): {(decreases/len(df_changes)*100):.1f}%")
+print(f"Percentage of clients with no score change (M1→M3): {(no_change/len(df_changes)*100):.1f}%")
+```
+
+## 4. Analysis of Clients with Target = 1
+
+```python
+# Filter data for clients with target = 1
+target_1_clients = df[df['target'] == 1]['client_id'].unique()
+df_target_1 = df[df['target'] == 1].copy()
+
+print(f"=== ANALYSIS FOR CLIENTS WITH TARGET = 1 ===")
+print(f"Number of clients with target=1: {len(target_1_clients):,}")
+print(f"Percentage of total clients: {len(target_1_clients)/df['client_id'].nunique()*100:.1f}%")
+
+# Score statistics for target=1 clients
+print(f"\nScore statistics for target=1 clients:")
+target_1_stats = df_target_1.groupby('month')['score'].describe()
+print(target_1_stats.round(4))
+
+# Comparison with target=0 clients
+df_target_0 = df[df['target'] == 0].copy()
+```
+
+```python
+# Detailed visualizations for target=1 clients
+plt.figure(figsize=(18, 12))
+
+# Subplot 1: Score distribution comparison
+plt.subplot(3, 3, 1)
+plt.hist(df_target_0['score'], bins=20, alpha=0.5, label='Target = 0', density=True)
+plt.hist(df_target_1['score'], bins=20, alpha=0.5, label='Target = 1', density=True)
+plt.title('Score Distribution: Target 0 vs Target 1')
+plt.xlabel('Score')
+plt.ylabel('Density')
+plt.legend()
+plt.grid(True, alpha=0.3)
+
+# Subplot 2: Box plot by target and month
+plt.subplot(3, 3, 2)
+sns.boxplot(data=df, x='month', y='score', hue='target')
+plt.title('Score Distribution by Month and Target')
+plt.xticks(rotation=45)
+
+# Subplot 3: Score evolution for target=1 clients
+plt.subplot(3, 3, 3)
+target_1_pivot = df_target_1.pivot(index='client_id', columns='month', values='score')
+target_1_means = df_target_1.groupby('month')['score'].mean()
+plt.plot(range(len(target_1_means)), target_1_means.values, 'o-', linewidth=2, markersize=8)
+plt.title('Average Score Evolution (Target = 1)')
+plt.xlabel('Month')
+plt.ylabel('Average Score')
+plt.xticks(range(len(target_1_means)), target_1_means.index, rotation=45)
+plt.grid(True, alpha=0.3)
+
+# Subplot 4: Score change analysis for target=1
+plt.subplot(3, 3, 4)
+target_1_changes = target_1_pivot.dropna()
+target_1_changes['Change_M1_to_M3'] = target_1_changes['Month_3'] - target_1_changes['Month_1']
+plt.hist(target_1_changes['Change_M1_to_M3'], bins=20, alpha=0.7, edgecolor='black')
+plt.title('Score Change M1→M3 (Target = 1)')
+plt.xlabel('Score Change')
+plt.ylabel('Frequency')
+plt.axvline(0, color='red', linestyle='--', alpha=0.7)
+plt.grid(True, alpha=0.3)
+
+# Subplot 5: Score trajectories for target=1 (sample)
+plt.subplot(3, 3, 5)
+sample_target_1 = target_1_changes.sample(min(30, len(target_1_changes))).index
+for client in sample_target_1:
+    scores = [target_1_changes.loc[client, 'Month_1'], 
+              target_1_changes.loc[client, 'Month_2'], 
+              target_1_changes.loc[client, 'Month_3']]
+    plt.plot([1, 2, 3], scores, alpha=0.6, linewidth=1.5)
+plt.title(f'Score Trajectories (Target=1, n={len(sample_target_1)})')
+plt.xlabel('Month')
+plt.ylabel('Score')
+plt.xticks([1, 2, 3])
+plt.grid(True, alpha=0.3)
+
+# Subplot 6: Score percentiles for target=1
+plt.subplot(3, 3, 6)
+percentiles = [10, 25, 50, 75, 90]
+for month in df_target_1['month'].unique():
+    month_scores = df_target_1[df_target_1['month'] == month]['score']
+    perc_values = [np.percentile(month_scores, p) for p in percentiles]
+    plt.plot(percentiles, perc_values, 'o-', label=month, linewidth=2)
+plt.title('Score Percentiles by Month (Target = 1)')
+plt.xlabel('Percentile')
+plt.ylabel('Score')
+plt.legend()
+plt.grid(True, alpha=0.3)
+
+# Subplot 7: High vs Low scores in target=1
+plt.subplot(3, 3, 7)
+df_target_1['score_category'] = pd.cut(df_target_1['score'], 
+                                       bins=[0, 0.3, 0.7, 1.0], 
+                                       labels=['Low (0-0.3)', 'Medium (0.3-0.7)', 'High (0.7-1.0)'])
+score_cat_counts = df_target_1['score_category'].value_counts()
+plt.pie(score_cat_counts.values, labels=score_cat_counts.index, autopct='%1.1f%%')
+plt.title('Score Categories Distribution (Target = 1)')
+
+# Subplot 8: Score stability analysis
+plt.subplot(3, 3, 8)
+target_1_changes['score_std'] = target_1_changes[['Month_1', 'Month_2', 'Month_3']].std(axis=1)
+plt.hist(target_1_changes['score_std'], bins=20, alpha=0.7, edgecolor='black')
+plt.title('Score Volatility (Target = 1)')
+plt.xlabel('Standard Deviation of Scores')
+plt.ylabel('Frequency')
+plt.grid(True, alpha=0.3)
+
+# Subplot 9: Comparison of changes between targets
+plt.subplot(3, 3, 9)
+target_0_pivot = df_target_0.pivot(index='client_id', columns='month', values='score')
+target_0_changes = target_0_pivot.dropna()
+target_0_changes['Change_M1_to_M3'] = target_0_changes['Month_3'] - target_0_changes['Month_1']
+
+plt.hist(target_0_changes['Change_M1_to_M3'], bins=20, alpha=0.5, 
+         label='Target = 0', density=True)
+plt.hist(target_1_changes['Change_M1_to_M3'], bins=20, alpha=0.5, 
+         label='Target = 1', density=True)
+plt.title('Score Change Comparison')
+plt.xlabel('Score Change (M1→M3)')
+plt.ylabel('Density')
+plt.legend()
+plt.axvline(0, color='red', linestyle='--', alpha=0.7)
+plt.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.show()
+```
+
+## 5. Advanced Analysis and Insights
+
+```python
+# Correlation analysis
+print("=== CORRELATION ANALYSIS ===")
+
+# Correlation between target and scores by month
+correlation_analysis = pd.DataFrame()
+for month in df['month'].unique():
+    month_data = df[df['month'] == month]
+    correlation = month_data['score'].corr(month_data['target'])
+    correlation_analysis = pd.concat([correlation_analysis, 
+                                    pd.DataFrame({'Month': [month], 
+                                                'Score_Target_Correlation': [correlation]})], 
+                                   ignore_index=True)
+
+print("Correlation between Score and Target by Month:")
+print(correlation_analysis.round(4))
+
+# Statistical tests
+from scipy import stats
+
+print(f"\n=== STATISTICAL TESTS ===")
+
+# Compare mean scores between targets
+for month in df['month'].unique():
+    target_0_scores = df[(df['month'] == month) & (df['target'] == 0)]['score']
+    target_1_scores = df[(df['month'] == month) & (df['target'] == 1)]['score']
+    
+    t_stat, p_value = stats.ttest_ind(target_0_scores, target_1_scores)
+    print(f"{month}: t-statistic = {t_stat:.4f}, p-value = {p_value:.4f}")
+
+# Score change patterns analysis
+print(f"\n=== SCORE CHANGE PATTERNS (TARGET = 1) ===")
+
+# Define score change categories
+def categorize_change(change):
+    if change > 0.1:
+        return 'Large Increase'
+    elif change > 0.05:
+        return 'Small Increase'
+    elif change > -0.05:
+        return 'Stable'
+    elif change > -0.1:
+        return 'Small Decrease'
+    else:
+        return 'Large Decrease'
+
+target_1_changes['change_category'] = target_1_changes['Change_M1_to_M3'].apply(categorize_change)
+change_distribution = target_1_changes['change_category'].value_counts()
+print("Change pattern distribution for target=1 clients:")
+print(change_distribution)
+print(f"\nPercentages:")
+print((change_distribution / len(target_1_changes) * 100).round(1))
+
+# Identify extreme cases
+print(f"\n=== EXTREME CASES (TARGET = 1) ===")
+
+# Highest scoring clients
+top_scorers = target_1_changes.nlargest(5, 'Month_3')[['Month_1', 'Month_2', 'Month_3', 'Change_M1_to_M3']]
+print("Top 5 highest scoring clients (Month 3):")
+print(top_scorers.round(4))
+
+# Clients with largest score increases
+biggest_improvers = target_1_changes.nlargest(5, 'Change_M1_to_M3')[['Month_1', 'Month_2', 'Month_3', 'Change_M1_to_M3']]
+print("\nTop 5 clients with largest score increases:")
+print(biggest_improvers.round(4))
+
+# Clients with largest score decreases
+biggest_decliners = target_1_changes.nsmallest(5, 'Change_M1_to_M3')[['Month_1', 'Month_2', 'Month_3', 'Change_M1_to_M3']]
+print("\nTop 5 clients with largest score decreases:")
+print(biggest_decliners.round(4))
+```
+
+## 6. Summary and Key Insights
+
+```python
+print("=" * 60)
+print("SUMMARY OF KEY INSIGHTS")
+print("=" * 60)
+
+# Overall statistics
+total_clients = df['client_id'].nunique()
+target_1_count = len(target_1_clients)
+target_1_percentage = target_1_count / total_clients * 100
+
+print(f"📊 DATASET OVERVIEW:")
+print(f"   • Total clients: {total_clients:,}")
+print(f"   • Clients with target=1: {target_1_count:,} ({target_1_percentage:.1f}%)")
+print(f"   • Analysis period: 3 months")
+
+# Score distribution insights
+overall_mean_score = df['score'].mean()
+target_1_mean_score = df_target_1['score'].mean()
+target_0_mean_score = df_target_0['score'].mean()
+
+print(f"\n📈 SCORE ANALYSIS:")
+print(f"   • Overall average score: {overall_mean_score:.3f}")
+print(f"   • Average score (target=1): {target_1_mean_score:.3f}")
+print(f"   • Average score (target=0): {target_0_mean_score:.3f}")
+print(f"   • Difference: {target_1_mean_score - target_0_mean_score:.3f}")
+
+# Change analysis insights
+avg_change_target_1 = target_1_changes['Change_M1_to_M3'].mean()
+std_change_target_1 = target_1_changes['Change_M1_to_M3'].std()
+
+print(f"\n📊 SCORE CHANGES (TARGET = 1):")
+print(f"   • Average change (M1→M3): {avg_change_target_1:.3f}")
+print(f"   • Standard deviation of changes: {std_change_target_1:.3f}")
+print(f"   • % clients with score increase: {(target_1_changes['Change_M1_to_M3'] > 0).mean()*100:.1f}%")
+print(f"   • % clients with score decrease: {(target_1_changes['Change_M1_to_M3'] < 0).mean()*100:.1f}%")
+
+# Stability analysis
+stable_clients = (target_1_changes['score_std'] < 0.05).sum()
+volatile_clients = (target_1_changes['score_std'] > 0.1).sum()
+
+print(f"\n🔄 SCORE STABILITY (TARGET = 1):")
+print(f"   • Stable clients (std < 0.05): {stable_clients} ({stable_clients/len(target_1_changes)*100:.1f}%)")
+print(f"   • Volatile clients (std > 0.1): {volatile_clients} ({volatile_clients/len(target_1_changes)*100:.1f}%)")
+
+print(f"\n" + "=" * 60)
+print("📝 RECOMMENDATIONS FOR FURTHER ANALYSIS:")
+print("   1. Investigate factors driving score changes")
+print("   2. Analyze seasonal patterns if more data available")
+print("   3. Segment target=1 clients by score stability")
+print("   4. Monitor score trends for early intervention")
+print("=" * 60)
+```
+
+## Usage Instructions
+
+```python
+"""
+TO USE THIS NOTEBOOK WITH YOUR DATA:
+
+1. Replace the sample data generation section with:
+   df = pd.read_csv('your_dataset.csv')
+
+2. Ensure your dataset has these columns:
+   - client_id: Unique identifier for each client
+   - month: Month identifier (e.g., 'Month_1', 'Month_2', 'Month_3')
+   - score: Score value between 0 and 1
+   - target: Binary target variable (0 or 1)
+
+3. If your column names are different, update them accordingly:
+   df = df.rename(columns={'your_score_col': 'score', 
+                          'your_target_col': 'target',
+                          'your_month_col': 'month',
+                          'your_client_col': 'client_id'})
+
+4. Adjust the analysis parameters as needed:
+   - Score bins and ranges
+   - Change thresholds
+   - Visualization parameters
+
+5. Run all cells to get the complete analysis
+"""
+```
